@@ -29,6 +29,7 @@ refunds, payment failures, fund top-ups.
 | REQ-15 | Logs go to stderr, never stdout (stdout carries MCP stdio). |
 | REQ-16 | A setup/reset command, separate from server start, recreates the database with the same synthetic seed data. |
 | REQ-17 | Requests cannot be edited after submission: no edit tool; only the transition columns change. |
+| REQ-18 | Create accepts an optional `idempotency_key` (scope: the caller). Repeating a create with the same key and the same details returns the original request without creating another; the same key with different details is `IDEMPOTENCY_CONFLICT`, state unchanged. (Added in v2.) |
 
 ## 2. Business behaviour
 
@@ -53,8 +54,11 @@ in the caller's nonprofit (`NOT_FOUND`) → state (`INVALID_TRANSITION`) → fun
 **Atomic approval (REQ-07, REQ-11):** one transaction opened with `BEGIN IMMEDIATE` (takes the write lock before reading):
 check `PENDING`, compute available, then `UPDATE … SET status='APPROVED' WHERE id=? AND status='PENDING'` + audit row, or roll
 back. Only one writer holds the lock, so two approvals never see the same money. Every transition uses the same conditional
-update. **Retries:** a repeated approve/reject/pay is `INVALID_TRANSITION` with no second effect; create has no idempotency
-key (open question 1).
+update. **Retries:** a repeated approve/reject/pay is `INVALID_TRANSITION` with no second effect. A create retried with the same
+`idempotency_key` (REQ-18) returns the original request; the lookup and insert run in the same `BEGIN IMMEDIATE`
+transaction, and a unique index on (nonprofit, creator, key) is the backstop. "Same details" = same participant, fund,
+purpose, description (after trimming) and amount. Key: 1–100 characters of letters, digits, `-`, `_`, `.`, `:` (a UUID
+fits); kept for the life of the request. Without a key, every create is a new request.
 
 ## 3. Data model (SQLite, stdlib `sqlite3`)
 
@@ -64,7 +68,7 @@ key (open question 1).
 | staff | id PK, nonprofit_id FK, name, role CHECK in (case_worker, program_manager, finance) | 3 per nonprofit |
 | participants | id PK, nonprofit_id FK, name | 3 per nonprofit, synthetic |
 | funds | id PK, nonprofit_id FK, name, allocation_cents INTEGER CHECK > 0 | 2 per nonprofit, all active |
-| requests | id INTEGER PK, nonprofit_id FK, participant_id FK, fund_id FK, purpose CHECK, description, amount_cents INTEGER CHECK > 0, status CHECK, created_by, created_at, decided_by, decided_at, reject_reason, paid_by, paid_at, payment_reference UNIQUE | nonprofit_id copied from the caller at creation |
+| requests | id INTEGER PK, nonprofit_id FK, participant_id FK, fund_id FK, purpose CHECK, description, amount_cents INTEGER CHECK > 0, status CHECK, created_by, created_at, decided_by, decided_at, reject_reason, paid_by, paid_at, payment_reference UNIQUE, idempotency_key (UNIQUE per nonprofit + created_by when set) | nonprofit_id copied from the caller at creation |
 | audit_log | id INTEGER PK, request_id FK, from_status (null at creation), to_status, actor_staff_id, at | append-only |
 
 Ownership: every row belongs to one nonprofit (directly or through its request). Times are UTC ISO-8601. Payment reference:
@@ -82,7 +86,7 @@ staff `np1-cw`, `np1-pm`, `np1-fin`, `np2-cw`, `np2-pm`, `np2-fin`; participants
 | `whoami` | none | `{staff_id, name, role, nonprofit_id, nonprofit_name}` | none | all |
 | `list_participants` | none | `{participants: [{id, name}]}` | none | all |
 | `list_funds` | none | `{funds: [{id, name, allocation}]}` | none | all |
-| `create_request` | `participant_id, fund_id, purpose, description, amount` | `Request` | new PENDING request + audit | case_worker |
+| `create_request` | `participant_id, fund_id, purpose, description, amount, idempotency_key?` | `Request` | new PENDING request + audit (none on a replay) | case_worker |
 | `approve_request` | `request_id` (int) | `Request` | APPROVED, reserves amount + audit | program_manager |
 | `reject_request` | `request_id`, `reason?` | `Request` | REJECTED + audit | program_manager |
 | `record_payment` | `request_id` | `Request` (with `payment_reference`) | PAID + audit | finance |
@@ -91,11 +95,12 @@ staff `np1-cw`, `np1-pm`, `np1-fin`, `np2-cw`, `np2-pm`, `np2-fin`; participants
 | `get_funding_summary` | `fund_id?` | `{funds: [{fund_id, name, allocation, committed, paid, available}], totals: {allocation, committed, paid, available}}` | none | all |
 
 `Request` = `{id, participant_id, fund_id, purpose, description, amount, status, created_by, created_at, decided_by,
-decided_at, reject_reason, paid_by, paid_at, payment_reference}` (amounts as "0.00" strings; unset fields null).
+decided_at, reject_reason, paid_by, paid_at, payment_reference, idempotency_key}` (amounts as "0.00" strings; unset fields null).
 
 **Errors:** an MCP tool error (`isError: true`) whose text is JSON `{"code", "message", "details"?}`. Codes:
 `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR`, `NOT_FOUND`, `INVALID_TRANSITION` (details: `current_status`, and
-`payment_reference` when PAID), `INSUFFICIENT_FUNDS` (details: `available`, `amount`). Arguments that break the tool's JSON
+`payment_reference` when PAID), `INSUFFICIENT_FUNDS` (details: `available`, `amount`), `IDEMPOTENCY_CONFLICT` (details:
+`request_id` of the original). Arguments that break the tool's JSON
 schema (e.g. a non-integer `request_id`) are rejected by the SDK before our code runs, also as a tool error.
 
 ## 5. Permissions
@@ -124,6 +129,9 @@ caller's nonprofit. Roles are checked before any lookup; other nonprofits' recor
 | AC-13 | 10 parallel approvals of the same request | exactly 1 success, 9 `INVALID_TRANSITION`, one audit row (REQ-10/11/13) |
 | AC-14 | end to end over MCP stdio | tools discovered (10); create → approve → pay with three identities; summary as AC-01 (REQ-01..13) |
 | AC-15 | server running | nothing but MCP messages on stdout; logs on stderr (REQ-15) |
+| AC-16 | cw creates twice with key `k1` and the same details | same request id both times; one request row, one audit row (REQ-18) |
+| AC-17 | cw reuses `k1` with a different amount | `IDEMPOTENCY_CONFLICT` with the original `request_id`; nothing written (REQ-18) |
+| AC-18 | 10 parallel creates with the same key and details | exactly one request; all 10 return its id (REQ-18) |
 
 ## 7. Implementation methodology
 
@@ -144,7 +152,8 @@ checks are unchanged. Plus TLS, rate limits, audit actor = `sub`.
 
 ## 9. Open questions (with the assumption used)
 
-1. Idempotency for create (retry duplicates a request)? Assumed none; next step: client-supplied idempotency key.
+1. Idempotency for create: resolved in v2 (REQ-18). Still open: should keys expire, and should a key be shared by all case
+   workers of a nonprofit rather than per caller? Assumed: never expire, per caller.
 2. Separation of duties (one person creating and approving)? Roles are exclusive in the seed; nothing more enforced.
 3. Can funds be topped up, closed or dated? Assumed fixed, active, undated allocations.
 4. Should a request above available be held, partly approved or auto-rejected? Assumed: error, stays Pending.
@@ -160,6 +169,9 @@ checks are unchanged. Plus TLS, rate limits, audit actor = `sub`.
   "Error executing tool <name>:", which would break the "text is exactly JSON" rule in §4. AC-15 now reads the server's
   stdout until it exits, because a buffered stray write can appear after the last reply.
 - v1.2 (3 Dec 2026): prose shortened to meet the ~3-page limit; no requirement, rule or acceptance criterion changed.
+- v2 (3 Dec 2026, requirement change by the owner): idempotent create (REQ-18, AC-16..18, error `IDEMPOTENCY_CONFLICT`,
+  column `idempotency_key`). Reason: an MCP client or AI assistant that times out and retries a create would otherwise make a
+  duplicate request. Existing databases must be reset (no migrations in this exercise).
 - v1.3 (3 Dec 2026): the exact tool input/output schemas and the error-body schema are published in `docs/tool_schemas.json`,
   generated from the code (`python -m community_bridge.schema_export`); a test fails if the file and the code differ. No
   behaviour change.
