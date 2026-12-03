@@ -76,3 +76,28 @@ def test_ac13_req10_req11_parallel_approvals_of_the_same_request_succeed_once(db
     audit = conn.execute("SELECT COUNT(*) FROM audit_log WHERE request_id = ? AND to_status = 'APPROVED'",
                          (req.id,)).fetchone()[0]
     assert audit == 1  # REQ-13: one effect, one audit row
+
+
+def test_ac18_req18_parallel_retries_with_the_same_key_create_one_request(db_path, conn, staff):
+    cw = staff["np1-cw"]
+    barrier = threading.Barrier(THREADS)
+    ids: list[int | str] = [""] * THREADS
+
+    def worker(i: int) -> None:
+        c = connect(db_path)
+        try:
+            barrier.wait()
+            ids[i] = service.create_request(c, cw, "np1-p1", "np1-fund-rent", "rent", "Rent for March", "300.00",
+                                            idempotency_key="retry-me").id
+        except AppError as err:
+            ids[i] = err.code
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(THREADS)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert len(set(ids)) == 1 and isinstance(ids[0], int), ids  # every caller got the same request id
+    assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 1

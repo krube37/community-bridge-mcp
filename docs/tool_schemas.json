@@ -9,7 +9,8 @@
           "VALIDATION_ERROR",
           "NOT_FOUND",
           "INVALID_TRANSITION",
-          "INSUFFICIENT_FUNDS"
+          "INSUFFICIENT_FUNDS",
+          "IDEMPOTENCY_CONFLICT"
         ],
         "title": "Code",
         "type": "string"
@@ -181,7 +182,7 @@
       }
     },
     {
-      "description": "Submit an assistance request (status PENDING). Reserves no money. Case workers only.",
+      "description": "Submit an assistance request (status PENDING). Reserves no money. Case workers only. Pass an\n        idempotency_key to make retries safe.",
       "input_schema": {
         "properties": {
           "amount": {
@@ -198,6 +199,19 @@
             "description": "A fund id from list_funds",
             "title": "Fund Id",
             "type": "string"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional key (1-100 of A-Z a-z 0-9 - _ . :, e.g. a UUID). Retrying with the same key and details returns the original request instead of creating a duplicate.",
+            "title": "Idempotency Key"
           },
           "participant_id": {
             "description": "A participant id from list_participants",
@@ -276,6 +290,18 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Key"
           },
           "paid_at": {
             "anyOf": [
@@ -419,6 +445,18 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Key"
           },
           "paid_at": {
             "anyOf": [
@@ -576,6 +614,18 @@
             "title": "Id",
             "type": "integer"
           },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Key"
+          },
           "paid_at": {
             "anyOf": [
               {
@@ -719,6 +769,18 @@
             "title": "Id",
             "type": "integer"
           },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Key"
+          },
           "paid_at": {
             "anyOf": [
               {
@@ -861,6 +923,18 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Key"
           },
           "paid_at": {
             "anyOf": [
@@ -1017,6 +1091,18 @@
               "id": {
                 "title": "Id",
                 "type": "integer"
+              },
+              "idempotency_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Idempotency Key"
               },
               "paid_at": {
                 "anyOf": [

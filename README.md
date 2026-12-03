@@ -30,7 +30,8 @@ identity):
 Fixture identities: `np1-cw`, `np1-pm`, `np1-fin` (np1 "Community Bridge": `np1-fund-rent` 10,000.00,
 `np1-fund-utilities` 5,000.00) and `np2-cw`, `np2-pm`, `np2-fin` (np2 "Harbor Relief Network": `np2-fund-general`
 8,000.00, `np2-fund-transport` 2,500.00). Assumptions are in SPEC §9; the main ones: $100,000.00 per-request cap,
-insufficient funds leaves a request Pending, one identity per server process.
+insufficient funds leaves a request Pending, one identity per server process. A create can carry an optional
+`idempotency_key`, so a client that times out and retries does not create a duplicate (spec v2, REQ-18).
 
 ## Competing approvals
 
@@ -48,11 +49,11 @@ one's effect. Pay and reject use the same conditional update, so a repeat is `IN
 
 ```
 uv run pytest -q
-85 passed in 3.70s
+97 passed in 3.80s
 ```
 
-The 85 tests: service 43, money/identity/reset 31, MCP tool layer 7 (including a check that the published schemas match
-the code), concurrency 2, end to end over stdio 2. The same
+The 97 tests: service 53, money/identity/reset 31, MCP tool layer 8 (including a check that the published schemas match
+the code), concurrency 3, end to end over stdio 2. The same
 passes from a fresh clone. The demo ends with `np1-fund-rent`: allocation 10000.00, committed 0.00, paid 300.00,
 available 9700.00.
 
@@ -80,6 +81,7 @@ approvals, the HTTP transport, MCP clients other than the SDK's.
 | 15 logs off stdout | `server.main` (stderr logging) | `test_ac15_req15_*` |
 | 16 reset separate from start | `seed.reset_database` | `test_req16_*` |
 | 17 no edits after submit | no edit tool; only transition columns change | `test_req17_*`, `test_req12_tools_are_discoverable_*` |
+| 18 idempotent create (v2) | `service.create_request` (lookup inside the write transaction), unique index in `db.SCHEMA` | `test_ac16_req18_*`, `test_ac17_req18_*`, `test_ac18_req18_*`, `test_req18_*` |
 
 ## AI workflow (evidence in docs/AI_LOG.md)
 
@@ -92,17 +94,18 @@ checked, not taken on trust:
 ## Limitations, deferred work, time
 
 - **Gaps:**
-  - No idempotency key on create, so a retried create makes a second request.
   - No separation of duties beyond roles.
+  - Idempotency keys never expire.
+  - The `idempotency_key` column needs a reset, as there are no migrations.
   - One identity per process (production: OAuth per request, SPEC §8).
   - At most 200 requests are listed, with no pagination.
   - Funds are fixed.
 - **Out of scope** per the assignment: UI, real payments, OAuth, hosting, LLM, resources/prompts, intake, partial payments,
   cancellations, refunds.
 - **Next priorities:**
-  1. An idempotency key for create.
-  2. A multi-process concurrency test.
-  3. The HTTP transport with token validation.
-- **Time:** about 55 minutes of active work: about 25 minutes of agent work by the clock, plus about
+  1. A multi-process concurrency test.
+  2. The HTTP transport with token validation.
+  3. Key expiry and separation of duties, once the business decides.
+- **Time:** about 59 minutes of active work: about 29 minutes of agent work by the clock, plus about
   30 minutes of my own checkpoint review. Waiting between checkpoints is not counted. Per phase:
   [docs/TIME_LOG.md](docs/TIME_LOG.md).

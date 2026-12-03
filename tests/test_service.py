@@ -7,6 +7,7 @@ import pytest
 from community_bridge import service
 from community_bridge.errors import (
     FORBIDDEN,
+    IDEMPOTENCY_CONFLICT,
     INSUFFICIENT_FUNDS,
     INVALID_TRANSITION,
     NOT_FOUND,
@@ -256,3 +257,53 @@ def test_req17_no_operation_edits_a_submitted_request(conn, staff):
     paid = service.record_payment(conn, staff["np1-fin"], req.id)
     submitted = ("participant_id", "fund_id", "purpose", "description", "amount", "created_by", "created_at")
     assert [getattr(paid, k) for k in submitted] == [getattr(req, k) for k in submitted]
+
+
+# ---------------------------------------------------------------- idempotent create (REQ-18, spec v2)
+
+def create_with_key(conn, cw, key, amount="300.00", description="Rent for March"):
+    return service.create_request(conn, cw, "np1-p1", "np1-fund-rent", "rent", description, amount, idempotency_key=key)
+
+
+def test_ac16_req18_repeating_a_create_with_the_same_key_returns_the_original(conn, staff):
+    cw = staff["np1-cw"]
+    first = create_with_key(conn, cw, "3f1c9a2e-7b4d-4c1a-9e0f-12ab34cd56ef")
+    before = snapshot(conn)
+    again = create_with_key(conn, cw, "3f1c9a2e-7b4d-4c1a-9e0f-12ab34cd56ef", description="  Rent for March  ")
+    assert again == first  # same id, same fields; trimmed description counts as the same
+    assert snapshot(conn) == before  # no new request, no new audit row
+    assert len(service.list_requests(conn, cw).requests) == 1
+
+
+def test_ac17_req18_same_key_with_different_details_is_a_conflict(conn, staff):
+    cw = staff["np1-cw"]
+    first = create_with_key(conn, cw, "k1")
+    before = snapshot(conn)
+    err = raises_code(IDEMPOTENCY_CONFLICT, create_with_key, conn, cw, "k1", amount="301.00")
+    assert err.details == {"request_id": str(first.id)}
+    assert snapshot(conn) == before
+
+
+def test_req18_without_a_key_every_create_is_a_new_request(conn, staff):
+    a, b = new_request(conn, staff["np1-cw"]), new_request(conn, staff["np1-cw"])
+    assert a.id != b.id and a.idempotency_key is None
+
+
+def test_req18_keys_are_scoped_to_the_caller(conn, staff):
+    np1 = create_with_key(conn, staff["np1-cw"], "same-key")
+    np2 = service.create_request(conn, staff["np2-cw"], "np2-p1", "np2-fund-general", "rent", "Rent", "50.00",
+                                 idempotency_key="same-key")
+    assert np1.id != np2.id  # another nonprofit's key never replays or conflicts with ours
+
+
+@pytest.mark.parametrize("key", ["", "has space", "x" * 101, "semi;colon", "ünicode"])
+def test_req18_invalid_keys_are_rejected(conn, staff, key):
+    before = snapshot(conn)
+    raises_code(VALIDATION_ERROR, create_with_key, conn, staff["np1-cw"], key)
+    assert snapshot(conn) == before
+
+
+def test_req18_a_replay_still_requires_the_case_worker_role(conn, staff):
+    create_with_key(conn, staff["np1-cw"], "k2")
+    raises_code(FORBIDDEN, service.create_request, conn, staff["np1-pm"], "np1-p1", "np1-fund-rent", "rent",
+                "Rent for March", "300.00", idempotency_key="k2")

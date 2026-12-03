@@ -13,6 +13,7 @@ starts. Status as of submission.
 | T6 | MCP server over stdio, thin wrapper, logs on stderr (REQ-12, 14, 15) | T4 | tools discoverable with output schemas; errors are pure JSON; E2E AC-14/15 pass | done: `test_tools.py`, `test_e2e_mcp.py` |
 | T7 | Demo client script | T6 | runs from a fresh reset and prints the AC-01 summary | done: `scripts/demo_client.py` |
 | T8 | README: commands, requirement map, results, limitations, time, AI workflow | T1–T7 | every REQ has code + test references | done: `README.md` |
+| T9 | Requirement change (spec v2): idempotent create (REQ-18) | T4 | spec revised and committed before code; AC-16..18 pass incl. 10 parallel retries; a broken lock fails AC-18 | done: commit `0ae3106` (spec), `test_*_req18_*` |
 
 **How work was delegated and reviewed (AI agent):** I directed a Claude Code agent one checkpoint at a time (CP1
 questions, CP2 spec, CP3 core, CP4 rest), each scoped by the spec's REQ/AC IDs with "do not add anything beyond the

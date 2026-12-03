@@ -11,6 +11,7 @@ Fund balances are computed from the requests table, never stored, so committed/p
 
 from __future__ import annotations
 
+import re
 import secrets
 import sqlite3
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from datetime import UTC, datetime
 from community_bridge.db import write_transaction
 from community_bridge.errors import (
     FORBIDDEN,
+    IDEMPOTENCY_CONFLICT,
     INSUFFICIENT_FUNDS,
     INVALID_TRANSITION,
     NOT_FOUND,
@@ -44,6 +46,7 @@ STATUSES = (PENDING, APPROVED, REJECTED, PAID)
 PURPOSES = ("rent", "utilities", "transportation", "other")
 MAX_TEXT = 500
 MAX_LIST = 200
+IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9._:-]{1,100}")  # REQ-18; a UUID fits
 
 
 # ---------------------------------------------------------------- helpers
@@ -64,6 +67,7 @@ def _to_request(row: sqlite3.Row) -> Request:
         created_by=row["created_by"], created_at=row["created_at"], decided_by=row["decided_by"],
         decided_at=row["decided_at"], reject_reason=row["reject_reason"], paid_by=row["paid_by"],
         paid_at=row["paid_at"], payment_reference=row["payment_reference"],
+        idempotency_key=row["idempotency_key"],
     )
 
 
@@ -172,8 +176,13 @@ def get_funding_summary(conn: sqlite3.Connection, caller: Caller, fund_id: str |
 # ---------------------------------------------------------------- writes
 
 def create_request(conn: sqlite3.Connection, caller: Caller, participant_id: str, fund_id: str, purpose: str,
-                   description: str, amount: str) -> Request:
-    """REQ-05: case workers create a PENDING request; nothing is reserved."""
+                   description: str, amount: str, idempotency_key: str | None = None) -> Request:
+    """REQ-05: case workers create a PENDING request; nothing is reserved.
+
+    REQ-18: with an idempotency_key, a repeat with the same details returns the original request (no new row, no audit);
+    the same key with different details is IDEMPOTENCY_CONFLICT. The lookup runs inside the write transaction, so two
+    concurrent repeats cannot both insert.
+    """
     _require_role(caller, CASE_WORKER)
     if purpose not in PURPOSES:
         raise AppError(VALIDATION_ERROR, f"purpose must be one of {', '.join(PURPOSES)}")
@@ -181,7 +190,21 @@ def create_request(conn: sqlite3.Connection, caller: Caller, participant_id: str
     if not 1 <= len(description) <= MAX_TEXT:
         raise AppError(VALIDATION_ERROR, f"description must be 1-{MAX_TEXT} characters")
     amount_cents = parse_amount(amount)
+    if idempotency_key is not None and not IDEMPOTENCY_KEY.fullmatch(idempotency_key):
+        raise AppError(VALIDATION_ERROR, "idempotency_key must be 1-100 characters: letters, digits, - _ . :")
     with write_transaction(conn):
+        if idempotency_key is not None:
+            earlier = conn.execute(
+                "SELECT * FROM requests WHERE nonprofit_id = ? AND created_by = ? AND idempotency_key = ?",
+                (caller.nonprofit_id, caller.staff_id, idempotency_key),
+            ).fetchone()
+            if earlier is not None:
+                same = (earlier["participant_id"], earlier["fund_id"], earlier["purpose"], earlier["description"],
+                        earlier["amount_cents"]) == (participant_id, fund_id, purpose, description, amount_cents)
+                if not same:
+                    raise AppError(IDEMPOTENCY_CONFLICT, "idempotency_key was already used with different details",
+                                   {"request_id": str(earlier["id"])})
+                return _to_request(earlier)  # replay: the original request, nothing written
         if conn.execute("SELECT 1 FROM participants WHERE id = ? AND nonprofit_id = ?",
                         (participant_id, caller.nonprofit_id)).fetchone() is None:
             raise AppError(NOT_FOUND, f"participant {participant_id} not found")
@@ -191,10 +214,10 @@ def create_request(conn: sqlite3.Connection, caller: Caller, participant_id: str
         now = _now()
         cur = conn.execute(
             """INSERT INTO requests (nonprofit_id, participant_id, fund_id, purpose, description, amount_cents,
-                                     status, created_by, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)""",
+                                     status, created_by, created_at, idempotency_key)
+               VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)""",
             (caller.nonprofit_id, participant_id, fund_id, purpose, description, amount_cents,
-             caller.staff_id, now),
+             caller.staff_id, now, idempotency_key),
         )
         request_id = cur.lastrowid
         _audit(conn, request_id, None, PENDING, caller, now)

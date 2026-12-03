@@ -18,13 +18,14 @@ VALIDATION_ERROR = "VALIDATION_ERROR"
 NOT_FOUND = "NOT_FOUND"
 INVALID_TRANSITION = "INVALID_TRANSITION"
 INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
+IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
 
 
 class ErrorBody(BaseModel):
     """The JSON text of every business error (documented in docs/tool_schemas.json)."""
 
     code: Literal["UNAUTHENTICATED", "FORBIDDEN", "VALIDATION_ERROR", "NOT_FOUND", "INVALID_TRANSITION",
-                  "INSUFFICIENT_FUNDS"]
+                  "INSUFFICIENT_FUNDS", "IDEMPOTENCY_CONFLICT"]
     message: str
     details: dict[str, str] | None = None
 

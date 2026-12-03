@@ -169,9 +169,9 @@ checks are unchanged. Plus TLS, rate limits, audit actor = `sub`.
   "Error executing tool <name>:", which would break the "text is exactly JSON" rule in §4. AC-15 now reads the server's
   stdout until it exits, because a buffered stray write can appear after the last reply.
 - v1.2 (3 Dec 2026): prose shortened to meet the ~3-page limit; no requirement, rule or acceptance criterion changed.
-- v2 (3 Dec 2026, requirement change by the owner): idempotent create (REQ-18, AC-16..18, error `IDEMPOTENCY_CONFLICT`,
-  column `idempotency_key`). Reason: an MCP client or AI assistant that times out and retries a create would otherwise make a
-  duplicate request. Existing databases must be reset (no migrations in this exercise).
 - v1.3 (3 Dec 2026): the exact tool input/output schemas and the error-body schema are published in `docs/tool_schemas.json`,
   generated from the code (`python -m community_bridge.schema_export`); a test fails if the file and the code differ. No
   behaviour change.
+- v2 (3 Dec 2026, requirement change by the owner): idempotent create (REQ-18, AC-16..18, error `IDEMPOTENCY_CONFLICT`,
+  column `idempotency_key`). Reason: an MCP client or AI assistant that times out and retries a create would otherwise make a
+  duplicate request. Existing databases must be reset (no migrations in this exercise).

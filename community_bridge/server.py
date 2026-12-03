@@ -107,9 +107,15 @@ def build_server(db_path: str | Path, staff_id: str | None) -> MCPServer:
         purpose: Annotated[Literal["rent", "utilities", "transportation", "other"], Field(description="What it is for")],
         description: Annotated[str, Field(description="Short description, 1-500 characters")],
         amount: Annotated[str, Field(description='USD amount as a string, e.g. "300.00"; > 0, max "100000.00"')],
+        idempotency_key: Annotated[
+            str | None,
+            Field(description="Optional key (1-100 of A-Z a-z 0-9 - _ . :, e.g. a UUID). Retrying with the same key and "
+                              "details returns the original request instead of creating a duplicate."),
+        ] = None,
     ) -> Request:
-        """Submit an assistance request (status PENDING). Reserves no money. Case workers only."""
-        return call(service.create_request, participant_id, fund_id, purpose, description, amount)
+        """Submit an assistance request (status PENDING). Reserves no money. Case workers only. Pass an
+        idempotency_key to make retries safe."""
+        return call(service.create_request, participant_id, fund_id, purpose, description, amount, idempotency_key)
 
     @mcp.tool()
     def approve_request(request_id: RequestId) -> Request:

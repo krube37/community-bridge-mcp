@@ -33,4 +33,9 @@ reviewed the spec and the real test output, and approved commits and the push. T
 - **Correction:** a stray `print` in the server did **not** fail the agent's first stdout test (AC-15). That test read stdout
   only until the expected reply, and Python flushed the buffered print at exit, after that. The agent changed the test to read
   stdout to the end. It then failed with `JSONDecodeError` on the stray line, and passed once the print was removed.
-- **Evidence:** the pytest output of each run; final suite 84 passed, also from a fresh clone (`uv sync --frozen`).
+- **Evidence:** the pytest output of each run; the suite at submission passed (84, then 97 after the v2 change), also from a fresh clone
+  (`uv sync --frozen`).
+- **A slip in the agent's own process (v2 change):** after the deliberate-bug run for the parallel retry test (AC-18 failed
+  as expected), restoring with `git checkout` also discarded the not-yet-committed schema change (the `idempotency_key`
+  column). The agent noticed from `git diff`, re-applied it, and re-ran the suite (97 passed). Rule adopted: commit before
+  breaking code on purpose.

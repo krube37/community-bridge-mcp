@@ -53,9 +53,13 @@ CREATE TABLE requests (
     reject_reason     TEXT,
     paid_by           TEXT REFERENCES staff(id),
     paid_at           TEXT,
-    payment_reference TEXT UNIQUE
+    payment_reference TEXT UNIQUE,
+    idempotency_key   TEXT
 );
 CREATE INDEX requests_by_fund_status ON requests (fund_id, status);
+-- REQ-18: a key is unique per caller; the backstop if two creates ever raced past the in-transaction lookup.
+CREATE UNIQUE INDEX requests_idempotency ON requests (nonprofit_id, created_by, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 CREATE TABLE audit_log (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     request_id     INTEGER NOT NULL REFERENCES requests(id),

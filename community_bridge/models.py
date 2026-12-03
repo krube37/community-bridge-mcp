@@ -48,6 +48,7 @@ class Request(BaseModel):
     paid_by: str | None = None
     paid_at: str | None = None
     payment_reference: str | None = None
+    idempotency_key: str | None = None
 
 
 class RequestList(BaseModel):

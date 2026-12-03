@@ -95,3 +95,18 @@ def test_req12_committed_schema_file_matches_the_server():
     """docs/tool_schemas.json is generated from the code; if a tool's schema changes, regenerate it
     (uv run python -m community_bridge.schema_export) so the documented interface never drifts."""
     assert OUTPUT.read_text(encoding="utf-8") == render(run(current_schemas))
+
+
+def test_ac16_req18_retry_through_mcp_returns_the_same_request(db_path):
+    async def go():
+        async with Client(build_server(db_path, "np1-cw")) as c:
+            first = await c.call_tool("create_request", {**CREATE_ARGS, "idempotency_key": "mcp-retry-1"})
+            again = await c.call_tool("create_request", {**CREATE_ARGS, "idempotency_key": "mcp-retry-1"})
+            conflict = await c.call_tool("create_request", {**CREATE_ARGS, "amount": "1.00",
+                                                            "idempotency_key": "mcp-retry-1"})
+            listed = await c.call_tool("list_requests", {})
+            return first, again, conflict, listed
+    first, again, conflict, listed = run(go)
+    assert first.structured_content == again.structured_content
+    assert error_of(conflict)["code"] == "IDEMPOTENCY_CONFLICT"
+    assert len(listed.structured_content["requests"]) == 1
