@@ -1,0 +1,14 @@
+[project]
+name = "community-bridge-mcp"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mcp[cli]>=2.3.0",
+    "pydantic>=2.14.4",
+]
+
+[dependency-groups]
+dev = [
+    "anyio>=4.16.0",
+    "pytest>=9.2.0",
+]

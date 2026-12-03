@@ -18,8 +18,8 @@ tests. Do not add anything beyond the assignment.
   to verify). Never invent an AI mistake.
 
 ## Technical rules
-- Python 3.12, the official MCP Python SDK (FastMCP), SQLite (stdlib `sqlite3`), Pydantic, pytest. Pinned dependencies
-  (uv + lockfile).
+- Python 3.12, the official MCP Python SDK 2.3.0 (`MCPServer`, which is FastMCP renamed in SDK 2.x; owner's choice on 3 Dec
+  over 1.30.0), SQLite (stdlib `sqlite3`), Pydantic, pytest. Pinned dependencies (uv + `uv.lock`; `uv sync --frozen`).
 - Money: amounts are strings like "300.00" at the interface, stored as integer cents. Reject <= 0, more than 2 decimals,
   non-numeric and absurdly large values. Never use float for money.
 - Fund maths: available = allocation - committed - paid. Submit reserves nothing; approve moves the amount into committed;
