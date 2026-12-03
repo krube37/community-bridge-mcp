@@ -4,8 +4,8 @@ A headless MCP server (stdio) for submitting, approving or rejecting, and paying
 funds, with exact money, no overspending, no double effects and no cross-nonprofit access. Python 3.12, official MCP Python
 SDK 2.3.0 (`MCPServer`, the 2.x name of FastMCP), SQLite, Pydantic, pytest.
 
-Spec (v1 committed before code, later changes under Revisions): [docs/SPEC.md](docs/SPEC.md) · Plan:
-[docs/PLAN.md](docs/PLAN.md) · AI workflow: [docs/AI_LOG.md](docs/AI_LOG.md) · Time: [docs/TIME_LOG.md](docs/TIME_LOG.md)
+Spec (v1 committed before code, later changes under Revisions): [docs/SPEC.md](docs/SPEC.md) · Tool and error JSON schemas
+(generated from the code): [docs/tool_schemas.json](docs/tool_schemas.json) · Plan: [docs/PLAN.md](docs/PLAN.md) · AI workflow: [docs/AI_LOG.md](docs/AI_LOG.md) · Time: [docs/TIME_LOG.md](docs/TIME_LOG.md)
 
 ## Setup, run, test, demo
 
@@ -15,6 +15,7 @@ uv run python -m community_bridge.seed                     # setup/reset: recrea
 STAFF_ID=np1-cw uv run python -m community_bridge.server   # stdio server as one fixture identity
 uv run pytest -q                                           # all tests
 uv run python scripts/demo_client.py                       # discover -> create -> approve -> pay -> funding summary
+uv run python -m community_bridge.schema_export            # regenerate docs/tool_schemas.json after a tool change
 ```
 
 `COMMUNITY_BRIDGE_DB` overrides the database path; the server never creates or resets it. MCP client config (one entry per
@@ -47,10 +48,11 @@ one's effect. Pay and reject use the same conditional update, so a repeat is `IN
 
 ```
 uv run pytest -q
-84 passed in 3.60s
+85 passed in 3.70s
 ```
 
-The 84 tests: service 43, money/identity/reset 31, MCP tool layer 6, concurrency 2, end to end over stdio 2. The same
+The 85 tests: service 43, money/identity/reset 31, MCP tool layer 7 (including a check that the published schemas match
+the code), concurrency 2, end to end over stdio 2. The same
 passes from a fresh clone. The demo ends with `np1-fund-rent`: allocation 10000.00, committed 0.00, paid 300.00,
 available 9700.00.
 
@@ -72,9 +74,9 @@ approvals, the HTTP transport, MCP clients other than the SDK's.
 | 09 pay once | `service.record_payment` | `test_ac01_*`, `test_ac04_req09_*` |
 | 10 invalid transitions | conditional updates, `service._invalid_transition` | `test_ac03_*`, `test_ac04_*`, `test_ac05_req10_*`, `test_ac13_*` |
 | 11 no overspend under concurrency | `BEGIN IMMEDIATE` in `db.write_transaction` | `test_ac12_req11_*`, `test_ac13_*` |
-| 12 reads and summaries | `service` read functions, `server` tools | `test_req12_*`, `test_req03_all_roles_can_read` |
+| 12 reads and summaries | `service` read functions, `server` tools, `schema_export` | `test_req12_*`, `test_req03_all_roles_can_read` |
 | 13 audit per transition | `service._audit` | `test_ac01_*`, `test_ac13_*` |
-| 14 structured errors, no change | `errors.AppError`, `server.error_result` | `test_req14_*`, snapshot checks in failure tests |
+| 14 structured errors, no change | `errors.AppError` / `ErrorBody`, `server.error_result` | `test_req14_*`, snapshot checks in failure tests |
 | 15 logs off stdout | `server.main` (stderr logging) | `test_ac15_req15_*` |
 | 16 reset separate from start | `seed.reset_database` | `test_req16_*` |
 | 17 no edits after submit | no edit tool; only transition columns change | `test_req17_*`, `test_req12_tools_are_discoverable_*` |
@@ -101,5 +103,5 @@ checked, not taken on trust:
   1. An idempotency key for create.
   2. A multi-process concurrency test.
   3. The HTTP transport with token validation.
-- **Time:** about 24 minutes of agent work by the clock, plus my checkpoint reviews. Waiting between checkpoints is not
+- **Time:** about 25 minutes of agent work by the clock, plus my checkpoint reviews. Waiting between checkpoints is not
   counted. Per phase: [docs/TIME_LOG.md](docs/TIME_LOG.md).

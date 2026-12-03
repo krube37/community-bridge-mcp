@@ -8,7 +8,9 @@ call never changes state.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel
 
 UNAUTHENTICATED = "UNAUTHENTICATED"
 FORBIDDEN = "FORBIDDEN"
@@ -16,6 +18,15 @@ VALIDATION_ERROR = "VALIDATION_ERROR"
 NOT_FOUND = "NOT_FOUND"
 INVALID_TRANSITION = "INVALID_TRANSITION"
 INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
+
+
+class ErrorBody(BaseModel):
+    """The JSON text of every business error (documented in docs/tool_schemas.json)."""
+
+    code: Literal["UNAUTHENTICATED", "FORBIDDEN", "VALIDATION_ERROR", "NOT_FOUND", "INVALID_TRANSITION",
+                  "INSUFFICIENT_FUNDS"]
+    message: str
+    details: dict[str, str] | None = None
 
 
 class AppError(Exception):

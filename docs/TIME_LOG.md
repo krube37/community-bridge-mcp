@@ -13,5 +13,6 @@ Start: 2026-12-03 13:23 IST.
 | Commit spec v1; core: money, schema, seed/reset, identity, service, MCP server; 80 tests; SDK error-format fix | 16:48 | 16:54 | 6 | then waited for CP3 approval (not counted) |
 | CP4: concurrency + E2E tests, deliberate-bug checks, demo script, PLAN, README, logs | 18:00 | 18:04 | 4 | then waited for push approval (not counted) |
 | Trim docs to ~3 pages (owner: "trim then push"), push | 18:14 | 18:16 | 2 | |
+| Checked repo ASSIGNMENT.md against the original .docx (formatting-only differences); exported tool + error JSON schemas with a drift test | 20:24 | 20:25 | 1 | owner: "want it" |
 
-**Total agent time: about 24 minutes** (23-24, sum of the rows above), plus the owner's own checkpoint reading and answering.
+**Total agent time: about 25 minutes** (24-25, sum of the rows above), plus the owner's own checkpoint reading and answering.

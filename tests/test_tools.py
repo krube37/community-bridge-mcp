@@ -8,6 +8,8 @@ import anyio
 import pytest
 from mcp import Client
 
+from community_bridge.errors import ErrorBody
+from community_bridge.schema_export import OUTPUT, current_schemas, render
 from community_bridge.server import build_server
 
 EXPECTED_TOOLS = {
@@ -24,7 +26,9 @@ def run(coro_fn):
 
 def error_of(result) -> dict:
     assert result.is_error, "expected a tool error"
-    return json.loads(result.content[0].text)  # the whole text is JSON (REQ-14)
+    body = json.loads(result.content[0].text)  # the whole text is JSON (REQ-14)
+    ErrorBody.model_validate(body)  # and it matches the documented error schema
+    return body
 
 
 def test_req12_tools_are_discoverable_with_output_schemas(db_path):
@@ -85,3 +89,9 @@ def test_req05_schema_rejects_wrong_types_before_our_code_runs(db_path):
     a, b, listed = run(go)
     assert a.is_error and b.is_error
     assert listed.structured_content["requests"] == []
+
+
+def test_req12_committed_schema_file_matches_the_server():
+    """docs/tool_schemas.json is generated from the code; if a tool's schema changes, regenerate it
+    (uv run python -m community_bridge.schema_export) so the documented interface never drifts."""
+    assert OUTPUT.read_text(encoding="utf-8") == render(run(current_schemas))
