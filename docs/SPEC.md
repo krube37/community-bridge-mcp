@@ -4,14 +4,11 @@ Version 1 (3 Dec 2026). Source of truth for behaviour; code and tests follow it.
 
 ## 1. Requirements
 
-**Users (fixture staff, two per role across two nonprofits):** case workers, program managers, finance staff.
-**Goal:** replace spreadsheets with a headless MCP server through which staff submit, decide and pay assistance requests and
-see exactly how much of each fund is committed, paid and available, without overspending, double effects or cross-nonprofit
-access.
-**Workflow:** a case worker submits a request (Pending) → a program manager approves (money reserved) or rejects → finance
-records the payment (reserved money becomes paid).
-**Non-goals:** UI, real payments, OAuth/identity infrastructure, hosting, LLM integration, MCP resources/prompts, participant
-intake, grant applications, editing or cancelling requests, partial payments, refunds, payment failures, fund top-ups.
+**Users:** case workers, program managers, finance staff of two nonprofits. **Goal:** replace spreadsheets with a headless
+MCP server; no overspending, double effects or cross-nonprofit access. **Workflow:** case worker submits (Pending) → program
+manager approves (money reserved) or rejects → finance records payment (reserved becomes paid). **Non-goals:** UI, real
+payments, OAuth, hosting, LLM integration, MCP resources/prompts, intake, grants, edits, cancellations, partial payments,
+refunds, payment failures, fund top-ups.
 
 | ID | Requirement |
 |---|---|
@@ -53,15 +50,11 @@ paid 300.00, available 9,700.00.
 **Check order for every tool:** identity (`UNAUTHENTICATED`) → role (`FORBIDDEN`) → input (`VALIDATION_ERROR`) → record lookup
 in the caller's nonprofit (`NOT_FOUND`) → state (`INVALID_TRANSITION`) → funds (`INSUFFICIENT_FUNDS`).
 
-**Atomic approval (REQ-07, REQ-11):** one SQLite write transaction started with `BEGIN IMMEDIATE` (takes the database write
-lock before reading): read the request (scoped) and check `PENDING`; compute the fund's available; if enough,
-`UPDATE requests SET status='APPROVED' … WHERE id=? AND status='PENDING'`, insert the audit row, commit; otherwise roll back.
-Because only one writer holds the lock, two approvals cannot both see the same available money.
-**Every transition** uses the same pattern (conditional update on the expected status; a row count other than 1 means
-`INVALID_TRANSITION`).
-
-**Retries:** approve/reject/pay on a request that already moved is `INVALID_TRANSITION` (no second effect). Create has no
-idempotency key (no financial effect); a retried create makes a second Pending request (see open questions).
+**Atomic approval (REQ-07, REQ-11):** one transaction opened with `BEGIN IMMEDIATE` (takes the write lock before reading):
+check `PENDING`, compute available, then `UPDATE … SET status='APPROVED' WHERE id=? AND status='PENDING'` + audit row, or roll
+back. Only one writer holds the lock, so two approvals never see the same money. Every transition uses the same conditional
+update. **Retries:** a repeated approve/reject/pay is `INVALID_TRANSITION` with no second effect; create has no idempotency
+key (open question 1).
 
 ## 3. Data model (SQLite, stdlib `sqlite3`)
 
@@ -107,11 +100,10 @@ schema (e.g. a non-integer `request_id`) are rejected by the SDK before our code
 
 ## 5. Permissions
 
-The server is a single-identity process: the launcher (MCP client config, test or demo) sets `STAFF_ID`; at start the server
-looks it up in `staff` and keeps `(staff_id, role, nonprofit_id)`. No tool takes an identity, role or nonprofit argument; the
-nonprofit used in every query is the caller's, never a value from the request. Role checks happen before any lookup, so a
-wrong role never learns whether a record exists. Records of other nonprofits are reported exactly like missing ones
-(`NOT_FOUND`). Free text (description, reason) is stored and returned as data only.
+One identity per server process: the launcher (client config, test, demo) sets `STAFF_ID`; the server resolves it at start
+and keeps `(staff_id, role, nonprofit_id)`. No tool takes an identity, role or nonprofit argument; every query uses the
+caller's nonprofit. Roles are checked before any lookup; other nonprofits' records look exactly like missing ones
+(`NOT_FOUND`); free text is stored as data only.
 
 ## 6. Acceptance criteria (each is a test, tagged with its REQ)
 
@@ -135,29 +127,20 @@ wrong role never learns whether a record exists. Records of other nonprofits are
 
 ## 7. Implementation methodology
 
-Ordered tasks, each with a gate: tests for its REQs written and passing before the next starts (details in `docs/PLAN.md`).
-
-1. Money parsing/formatting (REQ-06) → unit tests. 2. Schema + seed/reset command (REQ-16) → reset twice gives identical
-data. 3. Identity resolution (REQ-01) → tests. 4. Service layer: reads, create, approve, reject, pay with transactions and
-audit (REQ-02..14, 17) → unit tests AC-01..11. 5. Concurrency tests AC-12/13. 6. MCP server wrapping the service (thin; one
-tool = one service call; logging to stderr) → E2E AC-14/15 over stdio. 7. Demo client script. 8. README with the
-requirement → code → test map, limitations, time.
-
-**Delegating to an AI coding agent:** one task at a time; the brief is the spec section plus its REQ/AC IDs and "do not add
-anything else"; the agent writes tests first from the acceptance table, then code. Review = read the diff against the spec,
-run the full test suite myself, check the failure cases, not just the happy path. A change of behaviour goes into the spec
-(Revisions) before the code.
+Ordered tasks with dependencies and gates are in `docs/PLAN.md`: money → schema/reset → identity → service (AC-01..11) →
+concurrency (AC-12/13) → MCP server + E2E (AC-14/15) → demo → README. Gate: a task's tests pass (full suite) before the next.
+**Delegating to an AI agent:** one task per brief (spec section + REQ/AC IDs + "add nothing else"); tests from the acceptance
+table first; review the diff against the spec, run the suite myself, check failure paths, and break each protection once to
+prove its test fails. Behaviour changes go into Revisions before code.
 
 ## 8. Production security (HTTP-hosted MCP)
 
-Run the server over Streamable HTTP as an OAuth 2.1 **resource server** behind the organisation's existing authorization
-server. The server publishes Protected Resource Metadata (RFC 9728) naming that authorization server; MCP clients obtain
-tokens there (authorization code + PKCE) using resource indicators (RFC 8707) so tokens are issued for this server only. On
-every request the server validates the bearer token: signature against the provider's JWKS, `iss`, `aud`/resource equal to
-this server, expiry, and required scopes; invalid → 401 with `WWW-Authenticate`. Identity is the token's `sub`; it is mapped to
-a staff membership row in our own database (nonprofit + role), which remains the authority for permissions, as here. Tokens
-are never passed through to other services. Per-request identity replaces the single `STAFF_ID` process identity; all the
-service-layer checks stay the same. Add TLS, rate limits, and audit actor = `sub`.
+Serve over Streamable HTTP as an OAuth 2.1 **resource server** of the existing authorization server: publish Protected
+Resource Metadata (RFC 9728); clients get tokens with authorization code + PKCE and resource indicators (RFC 8707), so tokens
+are issued for this server only. Per request, validate the bearer token (JWKS signature, `iss`, audience = this server,
+expiry, scopes; else 401 + `WWW-Authenticate`). Map `sub` to a staff membership row in our database (nonprofit + role), which
+stays the authority for permissions; never pass tokens through. This replaces the process-wide `STAFF_ID`; the service-layer
+checks are unchanged. Plus TLS, rate limits, audit actor = `sub`.
 
 ## 9. Open questions (with the assumption used)
 
@@ -176,3 +159,4 @@ service-layer checks stay the same. Add TLS, rate limits, and audit actor = `sub
   result with `isError: true` rather than raised, because the SDK prefixes the text of raised tool errors with
   "Error executing tool <name>:", which would break the "text is exactly JSON" rule in §4. AC-15 now reads the server's
   stdout until it exits, because a buffered stray write can appear after the last reply.
+- v1.2 (3 Dec 2026): prose shortened to meet the ~3-page limit; no requirement, rule or acceptance criterion changed.

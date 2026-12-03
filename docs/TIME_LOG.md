@@ -11,6 +11,7 @@ Start: 2026-12-03 13:23 IST.
 | CP1 answers (2 question rounds), env setup, SDK check | 15:01 | 15:06 | 5 | Python 3.12.13 + deps via uv; found SDK 2.x renamed FastMCP |
 | CP2 spec draft | 15:06 | 15:09 | 3 | then waited for approval (not counted) |
 | Commit spec v1; core: money, schema, seed/reset, identity, service, MCP server; 80 tests; SDK error-format fix | 16:48 | 16:54 | 6 | then waited for CP3 approval (not counted) |
-| CP4: concurrency + E2E tests, deliberate-bug checks, demo script, PLAN, README, logs | 18:00 | 18:04 | 4 | waiting for push approval |
+| CP4: concurrency + E2E tests, deliberate-bug checks, demo script, PLAN, README, logs | 18:00 | 18:04 | 4 | then waited for push approval (not counted) |
+| Trim docs to ~3 pages (owner: "trim then push"), push | 18:14 | 18:16 | 2 | |
 
-**Total agent time: about 22 minutes** (21-22, sum of the rows above), plus the owner's own checkpoint reading and answering.
+**Total agent time: about 24 minutes** (23-24, sum of the rows above), plus the owner's own checkpoint reading and answering.
