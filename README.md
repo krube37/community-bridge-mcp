@@ -103,5 +103,6 @@ checked, not taken on trust:
   1. An idempotency key for create.
   2. A multi-process concurrency test.
   3. The HTTP transport with token validation.
-- **Time:** about 25 minutes of agent work by the clock, plus my checkpoint reviews. Waiting between checkpoints is not
-  counted. Per phase: [docs/TIME_LOG.md](docs/TIME_LOG.md).
+- **Time:** about 55 minutes of active work: about 25 minutes of agent work by the clock, plus about
+  30 minutes of my own checkpoint review. Waiting between checkpoints is not counted. Per phase:
+  [docs/TIME_LOG.md](docs/TIME_LOG.md).
