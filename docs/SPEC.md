@@ -172,3 +172,7 @@ service-layer checks stay the same. Add TLS, rate limits, and audit actor = `sub
 ## Revisions
 
 - v1 (3 Dec 2026): initial specification.
+- v1.1 (3 Dec 2026, during implementation; no change to behaviour or interface): business errors are *returned* as a tool
+  result with `isError: true` rather than raised, because the SDK prefixes the text of raised tool errors with
+  "Error executing tool <name>:", which would break the "text is exactly JSON" rule in §4. AC-15 now reads the server's
+  stdout until it exits, because a buffered stray write can appear after the last reply.

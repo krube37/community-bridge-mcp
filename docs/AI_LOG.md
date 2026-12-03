@@ -52,3 +52,16 @@ independent evidence used to check it. No mistakes are invented.
   (`if False and available < amount`) and re-ran the suite, then restored it with `git checkout`.
 - Result: exactly the two funds tests failed (`test_ac02_req07_approval_beyond_available...`,
   `test_req07_submitting_beyond_available...`); after restoring, 80 passed. Evidence: pytest output in the CP3 summary.
+
+### 6. Verification: breaking each protection on purpose; a blind spot in the agent's own test (CP4, 3 Dec)
+- Context: to show the concurrency and stdout tests can fail, the agent broke each protection on purpose, ran the tests,
+  and restored the code with `git checkout` (nothing was committed in a broken state).
+- Results:
+  - Funds check moved outside the lock: 5 of 10 parallel approvals succeeded (`assert 5 == 1`): an overspend, caught.
+  - `BEGIN` instead of `BEGIN IMMEDIATE`: 1 approved, the other 9 crashed with "database is locked" (no clean
+    INSUFFICIENT_FUNDS): caught.
+  - A stray `print("debug: starting")` in the server: **not caught** by the agent's first AC-15 test, which read stdout
+    only until the expected reply. Python block-buffers `print` on a pipe and flushed the stray line at exit, after the test
+    stopped reading. The agent changed the test to read stdout to the end; it then failed with `JSONDecodeError` on the
+    stray line, and passed again once the print was removed.
+- Evidence: the pytest outputs of each run (summarised above); final suite 84 passed.
