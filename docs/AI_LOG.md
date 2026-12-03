@@ -34,3 +34,21 @@ independent evidence used to check it. No mistakes are invented.
   (2.0.0 on 2026-07-28, 1.30.0 on 2026-09-07, 2.3.0 on 2026-10-02).
 - Also caught (not an AI suggestion error, a setup slip): `uv init` created a Python 3.13 environment despite
   `--python 3.12`; the agent noticed from the version print and pinned 3.12 (`.python-version`, `requires-python <3.13`).
+
+### 4. Debugging: tool errors were not pure JSON (CP3, 3 Dec)
+- Context: SPEC §4 says a business error is an MCP tool error whose text is JSON `{code, message, details?}`. The agent's
+  first version raised the SDK's `ToolError(json)`.
+- Found by: an in-memory smoke test before writing the test suite. The error text came back as
+  `Error executing tool approve_request: {"code": "FORBIDDEN", ...}`: the SDK adds that prefix to every raised `ToolError`.
+- Change: the agent read the SDK source (`mcpserver/tools/base.py` `Tool.run`, `utilities/func_metadata.py`
+  `convert_result`), saw that a tool may return its own `CallToolResult(is_error=True)`, which the SDK passes through
+  unchanged and does not validate against the output schema, and switched to that (`server.error_result`).
+- Evidence: the same smoke call afterwards returned exactly `{"code": "FORBIDDEN", "message": "role case_worker may not do
+  this"}`; `tests/test_tools.py::test_req14_business_errors_are_json_tool_errors` parses the whole text with `json.loads`.
+
+### 5. Verification: do the tests catch a real bug? (CP3, 3 Dec)
+- Prompt (my rule): "Never claim a test passed without running it."
+- What was done: after 80/80 passed, the agent deliberately disabled the funds check in `approve_request`
+  (`if False and available < amount`) and re-ran the suite, then restored it with `git checkout`.
+- Result: exactly the two funds tests failed (`test_ac02_req07_approval_beyond_available...`,
+  `test_req07_submitting_beyond_available...`); after restoring, 80 passed. Evidence: pytest output in the CP3 summary.
